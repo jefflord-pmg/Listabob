@@ -362,7 +362,7 @@ export function SystemModal({ isOpen, onClose, onLogout }: SystemModalProps) {
               Backups are saved on the server in <code className="break-all">{backupPath}</code>
             </p>
             <p className="text-xs text-base-content/60 mt-1">
-              To change the folder, edit backup_path in config.json.
+              The folder can only be changed in the server's configuration.
             </p>
             <button
               className="btn btn-primary mt-2"

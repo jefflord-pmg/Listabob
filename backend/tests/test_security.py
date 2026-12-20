@@ -10,6 +10,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 _temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
 TEMP_DIR = Path(_temp.name)
@@ -223,6 +224,13 @@ class FileTests(SecurityTestCase):
         self.assertFalse(elsewhere.exists())
         self.assertEqual(Path(response.json()["backup_file"]).parent, TEMP_DIR / "backups")
         self.assertTrue(Path(response.json()["backup_file"]).exists())
+
+    def test_backup_dir_environment_variable_wins(self):
+        self.login()
+        folder = TEMP_DIR / "env-backups"
+        with mock.patch.dict(os.environ, {"LISTABOB_BACKUP_DIR": str(folder)}):
+            response = self.client.post("/api/system/backup")
+        self.assertEqual(Path(response.json()["backup_file"]).parent, folder)
 
 
 if __name__ == "__main__":

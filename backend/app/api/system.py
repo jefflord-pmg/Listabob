@@ -1,3 +1,4 @@
+import os
 import sys
 from fastapi import APIRouter, HTTPException, Depends
 from sqlalchemy.orm import Session
@@ -45,10 +46,10 @@ DB_PATH = DATA_DIR / "listabob.db"
 
 def get_backup_dir() -> Path:
     """
-    Set by `backup_path` in config.json only. It can't be changed over HTTP, so
-    a stolen session can't write files to other places on the server.
+    Set by LISTABOB_BACKUP_DIR, or `backup_path` in config.json. It can't be
+    changed over HTTP, so a stolen session can't write files elsewhere.
     """
-    configured = load_config().get("backup_path")
+    configured = os.environ.get("LISTABOB_BACKUP_DIR") or load_config().get("backup_path")
     return Path(configured) if configured else DATA_DIR / "backups"
 
 

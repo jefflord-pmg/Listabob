@@ -1,0 +1,42 @@
+name: listabob
+
+services:
+  listabob:
+    build:
+      context: .
+      args:
+        VERSION: ${VERSION:-dev}
+    image: listabob:latest
+    restart: unless-stopped
+    user: "${LISTABOB_UID:-1000}:${LISTABOB_GID:-1000}"
+    environment:
+      TZ: ${TZ:-America/New_York}
+    ports:
+      # Reachable from this machine only. Public access goes through the tunnel.
+      - "127.0.0.1:8654:8000"
+    volumes:
+      - ../data:/data
+      - ../backups:/backups
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    logging: &logging
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+  # Started only when COMPOSE_PROFILES=tunnel is set in .env
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    profiles: [tunnel]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    depends_on:
+      listabob:
+        condition: service_healthy
+    logging: *logging

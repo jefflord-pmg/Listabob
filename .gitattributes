@@ -1,0 +1,4 @@
+# These run on Linux, so they must keep LF line endings on Windows too
+*.sh text eol=lf
+Dockerfile text eol=lf
+compose.yaml text eol=lf

@@ -1,0 +1,11 @@
+# Ignore everything, then allow only what the image needs.
+# This keeps config.json, databases and .env out of the build.
+*
+!backend/app
+!backend/requirements.txt
+!frontend
+
+frontend/node_modules
+frontend/dist
+frontend/.env*
+**/__pycache__

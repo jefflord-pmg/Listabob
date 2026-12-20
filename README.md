@@ -149,6 +149,31 @@ pip install -r requirements-dev.txt
 python -m unittest discover -s tests
 ```
 
+## Running in Docker (Linux)
+
+The container serves the app and its frontend on one port. Data lives outside it:
+
+```
+~/listabob/
+├── app/        this repository
+├── data/       listabob.db, config.json, uploads, logs
+└── backups/
+```
+
+```bash
+mkdir -p ~/listabob/data ~/listabob/backups && chmod 700 ~/listabob/data ~/listabob/backups
+git clone https://github.com/jefflord-pmg/Listabob.git ~/listabob/app
+cd ~/listabob/app
+./deploy.sh
+```
+
+- Run `./deploy.sh` again to update: it pulls, rebuilds and restarts.
+- The app listens on `127.0.0.1:8654` on the host only.
+- On a new install, the first password is in `data/initial-password.txt`.
+- The container runs as user 1000. If yours differs (`id -u`), set `LISTABOB_UID` and `LISTABOB_GID` in `.env`.
+- For public access through a Cloudflare Tunnel, put `TUNNEL_TOKEN=...` and `COMPOSE_PROFILES=tunnel` in `.env`, and point the tunnel's hostname at `http://listabob:8000`.
+- Keep `data/` on a local disk and never run two copies of the app against it.
+
 ## Usage
 
 ### Getting Started
