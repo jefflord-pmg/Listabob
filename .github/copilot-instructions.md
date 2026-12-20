@@ -20,7 +20,7 @@ Views store their filter/sort/grouping configuration in a JSON `config` field. V
 
 ### Authentication
 
-Simple token-based auth. The token is a SHA-256 hash of `password:revoke_timestamp` from `config.json`. Changing the password or `revoke_timestamp` invalidates all sessions. The frontend stores the token in localStorage under `listabob_auth`.
+Single password, stored as a scrypt hash in `config.json` (all access goes through `backend/app/config_store.py`). Login creates a random session token; only its hash is stored, in the `auth_sessions` table. The web app uses an HttpOnly cookie and API clients use a bearer token. Every router except `auth` is included in `main.py` with the `require_auth` dependency. Changing the password or `revoke_timestamp` invalidates all sessions.
 
 ## Commands
 
@@ -51,9 +51,15 @@ npm run lint      # ESLint (TypeScript + React Hooks rules)
 build.bat         # Builds frontend, runs PyInstaller, creates dist\Listabob\
 ```
 
-### No test suite exists yet
+### Tests
 
-The `backend/tests/` directory is empty and no frontend test runner is configured.
+```bash
+cd backend
+pip install -r requirements-dev.txt
+python -m unittest discover -s tests
+```
+
+No frontend test runner is configured.
 
 ## Conventions
 
@@ -65,7 +71,7 @@ The `backend/tests/` directory is empty and no frontend test runner is configure
 - **Models**: All SQLAlchemy models are in `backend/app/models/__init__.py`.
 - **Migrations**: Lightweight inline migrations in `backend/app/migrations.py` (ALTER TABLE statements), not Alembic migration files.
 - **Status codes**: 201 for creation, 204 for deletion, 404 for not found, 401 for auth failures.
-- **Config file**: `config.json` at project root (dev) or next to the executable (standalone). Fields: `password`, `revoke_timestamp`, `backup_path`, `port`.
+- **Config file**: `config.json` at project root (dev) or next to the executable (standalone). Fields: `password_hash`, `revoke_timestamp`, `backup_path`, `port`.
 
 ### Frontend
 

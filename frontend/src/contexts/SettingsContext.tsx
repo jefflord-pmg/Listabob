@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useEffect, type ReactNode } from 'react';
+import { useAuth } from './AuthContext';
 
 interface Settings {
   useTriStateSort: boolean;
@@ -21,6 +22,7 @@ const defaultSettings: Settings = {
 const SettingsContext = createContext<SettingsContextType | undefined>(undefined);
 
 export function SettingsProvider({ children }: { children: ReactNode }) {
+  const { isAuthenticated } = useAuth();
   const [settings, setSettings] = useState<Settings>(defaultSettings);
 
   const fetchSettings = async () => {
@@ -39,9 +41,10 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  // Settings need a session, so load them after signing in
   useEffect(() => {
-    fetchSettings();
-  }, []);
+    if (isAuthenticated) fetchSettings();
+  }, [isAuthenticated]);
 
   const updateSettings = (updates: Partial<Settings>) => {
     setSettings(prev => ({ ...prev, ...updates }));

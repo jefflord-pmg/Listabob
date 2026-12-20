@@ -6,7 +6,7 @@ A simple and flexible list management application.
 
 ### Option 1: Manual Launch
 1. **Run `Listabob.exe`** - The application will start and open your browser automatically
-2. **Login** - Default password is `listabob` (change it in System Settings!)
+2. **Login** - The generated password is in `initial-password.txt` next to the app (change it in System Settings!)
 3. **Create lists** - Click "+ New List" to get started
 
 ### Option 2: Auto-Start on Login (Windows Task Scheduler)
@@ -56,8 +56,8 @@ A simple and flexible list management application.
 
 ## First Time Setup
 
-On first run, a `config.json` file will be created with a default password.
-**Change the password immediately** in System Settings!
+On first run, a `config.json` file will be created, and a generated password is saved in `initial-password.txt`.
+Change the password in System Settings, which also deletes that file.
 
 ## Configuration
 
@@ -67,15 +67,14 @@ Edit `config.json` to change settings:
 {
   "password": "your-password-here",
   "port": 8000,
-  "revoke_timestamp": "2026-01-01T00:00:00Z",
   "backup_path": ""
 }
 ```
 
-- **password**: Login password (change this!)
+- **password**: Login password. Replaced by a hash on the next start
 - **port**: Port number for the web server (default: 8000)
 - **revoke_timestamp**: Change this to log out all currently authenticated users
-- **backup_path**: Optional path for automatic backups
+- **backup_path**: Folder for backups made from System Settings
 
 ## Data & Logs Location
 
@@ -90,14 +89,14 @@ If installed at `C:\Users\<YourUsername>\AppData\Local\Listabob\`:
 
 ## Backup
 
-Use System Settings to configure automatic backups to a folder of your choice.
+Use System Settings to create a backup. Set the folder with `backup_path` in `config.json`.
 
 ## Troubleshooting
 
 - **App won't start**: Make sure no other program is using port 8000 (see Configuration)
 - **Can't connect**: Try http://localhost:8000 in your browser
 - **Port in use**: Edit `config.json` and change the port, then restart
-- **Forgot password**: Delete `config.json` and restart (default password will be reset)
+- **Forgot password**: Add `"password": "your-new-password"` to `config.json` and restart
 - **Task Scheduler issues**: Check `data/listabob.log` for error details
 - **Console window appears despite no-console build**: This may happen on first startup - it should disappear after the app fully loads
 

@@ -25,8 +25,7 @@ Content-Type: application/json
 Response:
 ```json
 {
-  "token": "a1b2c3d4e5...sha256hash",
-  "revoke_timestamp": "2026-01-01T00:00:00Z"
+  "token": "pX3v...random"
 }
 ```
 
@@ -35,10 +34,10 @@ Response:
 Include it in every request:
 
 ```
-Authorization: Bearer a1b2c3d4e5...sha256hash
+Authorization: Bearer pX3v...random
 ```
 
-The token remains valid until the password or `revoke_timestamp` is changed in `config.json`.
+Tokens last 90 days. Changing the password, or `revoke_timestamp` in `config.json`, revokes them all. After 5 failed logins within 15 minutes, further attempts from that address get `429`.
 
 ---
 

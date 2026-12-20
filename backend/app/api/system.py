@@ -1,16 +1,15 @@
-import os
 import sys
 from fastapi import APIRouter, HTTPException, Depends
 from sqlalchemy.orm import Session
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from pathlib import Path
-import json
 import sqlite3
 from datetime import datetime
 
 from app.database import SessionLocal, get_db
 from app.models import List, Column, Item, ItemValue, View
 from app.config import DATA_DIR
+from app.config_store import load_config, set_password, update_config, verify_password
 from app.schemas import ItemResponse
 
 router = APIRouter(prefix="/api/system", tags=["system"])
@@ -41,22 +40,16 @@ def get_version() -> str:
     return "dev"
 
 
-CONFIG_PATH = get_base_dir() / "config.json"
 DB_PATH = DATA_DIR / "listabob.db"
 
 
-def get_config():
-    """Read config file."""
-    if not CONFIG_PATH.exists():
-        return {}
-    with open(CONFIG_PATH, "r") as f:
-        return json.load(f)
-
-
-def save_config(config: dict):
-    """Save config file."""
-    with open(CONFIG_PATH, "w") as f:
-        json.dump(config, f, indent=2)
+def get_backup_dir() -> Path:
+    """
+    Set by `backup_path` in config.json only. It can't be changed over HTTP, so
+    a stolen session can't write files to other places on the server.
+    """
+    configured = load_config().get("backup_path")
+    return Path(configured) if configured else DATA_DIR / "backups"
 
 
 class StatsResponse(BaseModel):
@@ -73,28 +66,17 @@ class ConfigResponse(BaseModel):
     use_tristate_sort: bool = True
     unknown_sort_position: str = "bottom"
     confirm_delete: bool = False
-    gemini_api_key: str | None = None
-    gemini_model: str | None = None
-    gemini_system_prompt: str | None = None
 
 
 class UpdateConfigRequest(BaseModel):
-    backup_path: str | None = None
     use_tristate_sort: bool | None = None
     unknown_sort_position: str | None = None
     confirm_delete: bool | None = None
-    gemini_api_key: str | None = None
-    gemini_model: str | None = None
-    gemini_system_prompt: str | None = None
 
 
 class ChangePasswordRequest(BaseModel):
     current_password: str
-    new_password: str
-
-
-class BackupRequest(BaseModel):
-    backup_path: str
+    new_password: str = Field(min_length=12)
 
 
 class BackupResponse(BaseModel):
@@ -106,15 +88,12 @@ class BackupResponse(BaseModel):
 @router.get("/config", response_model=ConfigResponse)
 def get_system_config():
     """Get system configuration (non-sensitive fields only)."""
-    config = get_config()
+    config = load_config()
     return ConfigResponse(
-        backup_path=config.get("backup_path"),
+        backup_path=str(get_backup_dir()),
         use_tristate_sort=config.get("use_tristate_sort", True),
         unknown_sort_position=config.get("unknown_sort_position", "bottom"),
         confirm_delete=config.get("confirm_delete", False),
-        gemini_api_key=config.get("gemini_api_key"),
-        gemini_model=config.get("gemini_model"),
-        gemini_system_prompt=config.get("gemini_system_prompt"),
     )
 
 
@@ -127,32 +106,10 @@ def get_system_version():
 @router.put("/config")
 def update_system_config(request: UpdateConfigRequest):
     """Update system configuration."""
-    config = get_config()
-    
-    if request.backup_path is not None:
-        config["backup_path"] = request.backup_path
-    
-    if request.use_tristate_sort is not None:
-        config["use_tristate_sort"] = request.use_tristate_sort
-    
-    if request.unknown_sort_position is not None:
-        if request.unknown_sort_position not in ("top", "bottom"):
-            raise HTTPException(status_code=400, detail="unknown_sort_position must be 'top' or 'bottom'")
-        config["unknown_sort_position"] = request.unknown_sort_position
-    
-    if request.confirm_delete is not None:
-        config["confirm_delete"] = request.confirm_delete
-    
-    if request.gemini_api_key is not None and request.gemini_api_key.strip():
-        config["gemini_api_key"] = request.gemini_api_key
-    
-    if request.gemini_model is not None:
-        config["gemini_model"] = request.gemini_model
-    
-    if request.gemini_system_prompt is not None:
-        config["gemini_system_prompt"] = request.gemini_system_prompt
-    
-    save_config(config)
+    if request.unknown_sort_position not in (None, "top", "bottom"):
+        raise HTTPException(status_code=400, detail="unknown_sort_position must be 'top' or 'bottom'")
+
+    update_config(request.model_dump(exclude_none=True))
     return {"success": True}
 
 
@@ -185,35 +142,20 @@ def get_stats():
 
 @router.post("/change-password")
 def change_password(request: ChangePasswordRequest):
-    """Change the system password."""
-    if not CONFIG_PATH.exists():
-        raise HTTPException(status_code=500, detail="Config file not found")
-    
-    config = get_config()
-    
-    # Verify current password
-    if config.get("password") != request.current_password:
-        raise HTTPException(status_code=401, detail="Current password is incorrect")
-    
-    # Update password and revoke timestamp to invalidate all sessions
-    config["password"] = request.new_password
-    config["revoke_timestamp"] = datetime.utcnow().isoformat()
-    
-    save_config(config)
-    
+    """Change the password and sign out every session."""
+    # 400 rather than 401, which would mean the session itself is invalid
+    if not verify_password(request.current_password, load_config()["password_hash"]):
+        raise HTTPException(status_code=400, detail="Current password is incorrect")
+
+    set_password(request.new_password)
     return {"success": True, "message": "Password changed successfully. Please log in again."}
 
 
 @router.post("/backup", response_model=BackupResponse)
-def backup_database(request: BackupRequest):
-    """Backup the database to the specified path."""
-    backup_dir = Path(request.backup_path)
-    
-    # Save the backup path to config
-    config = get_config()
-    config["backup_path"] = request.backup_path
-    save_config(config)
-    
+def backup_database():
+    """Back up the database to the folder configured on the server."""
+    backup_dir = get_backup_dir()
+
     # Validate backup path
     if not backup_dir.exists():
         try:

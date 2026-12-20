@@ -83,4 +83,6 @@ htmlcov/
 
 # Config (contains password)
 config.json
+config.json.tmp
+initial-password.txt
 Listabob.7z

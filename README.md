@@ -38,23 +38,11 @@ A flexible list management web app for organizing data in customizable tables wi
 - **Accessible Modals** - Full keyboard navigation, focus management, and screen reader support
 - **Item Count** - Always visible count of items (with filtered count when filtering)
 - **Search with ESC to Clear** - Search box across all fields; press ESC to clear
-- **Tabbed System Settings** - Settings modal organized into tabs (Overview, Preferences, AI, Backup) to reduce scrolling
+- **Tabbed System Settings** - Settings modal organized into tabs (Overview, Preferences, Backup) to reduce scrolling
 
 ### Data Integrity
 - **Recycle Bin** - Deleted items are soft-deleted and can be restored from the recycle bin
 - **Undo Support** - Recover deleted data without permanent loss
-
-### AI Features
-- **AI Completion** - Auto-fill cells using AI-powered suggestions (batch mode across all items)
-  - Handles choice and multiple choice columns — auto-adds new options when AI suggests values not in the existing list
-  - Sends valid choice options to the AI so it can make informed suggestions
-- **Single-Item AI Complete** - Fill multiple columns on a single item in one AI call, with preview before applying
-  - Select any combination of columns to fill
-  - Optional additional prompt instructions
-  - Auto-adds new choice/multiple choice options when AI suggests values not in the existing list
-  - Understands column types — returns arrays for multiple choice fields, ISO dates, booleans, numbers, etc.
-- **Chat Integration** - Chat with AI for data insights and assistance, accessed via a tabbed modal alongside AI Complete
-- **Configurable AI Model** - Use Gemini API with custom prompts and model selection
 
 ### External REST API
 
@@ -63,7 +51,7 @@ A token-authenticated REST API (`/api/v1`) for integrating Listabob with externa
 - **List & item access** - Read lists and items from external apps
 - **Create / update / delete items** - Full CRUD via HTTP with column-name-based field addressing
 - **Soft deletes** - Deleted items land in the recycle bin and can be restored from the UI
-- **Bearer token auth** - Same token used by the web app; obtained via `POST /api/auth/login`
+- **Bearer token auth** - Obtained via `POST /api/auth/login`
 
 See [API_DOCUMENTATION.md](API_DOCUMENTATION.md) for the full endpoint reference and a Python quick-start. A reusable Python client is in [`examples/listabob_client.py`](examples/listabob_client.py).
 
@@ -101,13 +89,18 @@ cp config.example.json config.json
 **config.json format:**
 ```json
 {
-  "password": "your-secure-password",
-  "revoke_timestamp": "2026-01-01T00:00:00Z"
+  "password": "your-own-password",
+  "backup_path": "",
+  "port": 8000
 }
 ```
 
-- `password`: The password required to access the app
-- `revoke_timestamp`: Change this timestamp to log out all currently authenticated users
+- `password`: The password for signing in. On first start it is replaced by a hash (`password_hash`). To reset a forgotten password, add `password` back and restart. Defaults and placeholders are not accepted; if no real password is set, one is generated in `initial-password.txt` next to `config.json`.
+- `revoke_timestamp`: Added automatically. Change it to sign out every browser and API client.
+- `backup_path`: Folder for backups. It can only be set here, not in the app. Defaults to `backups` in the data folder.
+- `port`: Used by the packaged app.
+
+Set `LISTABOB_CONFIG_PATH` or `LISTABOB_DATA_DIR` to keep the config or data somewhere else.
 
 > **Note:** `config.json` is gitignored and will not be committed to the repository.
 
@@ -147,6 +140,14 @@ npm run dev
 ```
 
 The app will be available at `http://localhost:5173`
+
+### Backend Tests
+
+```bash
+cd backend
+pip install -r requirements-dev.txt
+python -m unittest discover -s tests
+```
 
 ## Usage
 
@@ -189,7 +190,6 @@ Listabob/
 │   ├── app/
 │   │   ├── api/              # API route handlers
 │   │   │   ├── auth.py       # Authentication endpoints
-│   │   │   ├── chat.py       # Chat/AI endpoints
 │   │   │   ├── exports.py    # CSV export endpoints
 │   │   │   ├── external.py   # External REST API (/api/v1)
 │   │   │   ├── imports.py    # CSV import endpoints
@@ -241,14 +241,6 @@ Listabob/
 └── README.md
 ```
 
-## Wish List
-
-Future enhancements planned for Listabob:
-- **Custom AI Providers** - Support for custom OpenAI-compatible providers with configurable:
-  - Base URL
-  - API Key
-  - Model ID/Name
-
 ## Building & Releases
 
 ### Download Releases
@@ -261,8 +253,13 @@ To package Listabob as a standalone Windows executable:
 
 ```bash
 # From the project root directory
-build.bat
+build.bat          # Show the menu
+build.bat deploy   # Build and deploy locally, no prompts
+build.bat build    # Build only, no prompts
+build.bat copy     # Deploy the existing build, no prompts
 ```
+
+Deploying never changes the live `data` folder or `config.json`. A copy of both is saved in `deploy_backups` in the install folder first.
 
 This will:
 1. Build the frontend with `npm run build`
@@ -298,8 +295,8 @@ gh release create "preview-1" Listabob.7z
 - Cause: The build venv was missing the app's dependencies. `build.bat` installs only PyInstaller, not `backend\requirements.txt`.
 - Fix: `backend\venv\Scripts\python.exe -m pip install -r backend\requirements.txt`, then run `build.bat` again.
 
-**Installed app uses default settings (password `listabob`, port 8000)**
-- Cause: The `config.json` in the install folder (`C:\Users\<YourUsername>\AppData\Local\Listabob\`) was replaced with defaults. The cause is not yet known. `run_standalone.py` writes these defaults when the file is missing.
+**Installed app uses default settings (port 8000, your password is rejected)**
+- Cause: The `config.json` in the install folder (`C:\Users\<YourUsername>\AppData\Local\Listabob\`) was replaced with defaults. The cause is not yet known. The app creates a new config with a generated password when the file is missing.
 - Fix: Restore `config.json` from your backup, then restart the app.
 
 **Wrong port: the app is not on the port you expect**

@@ -104,3 +104,14 @@ class Template(Base):
     columns_config: Mapped[dict] = mapped_column(JSON, nullable=False)
     sample_data: Mapped[dict | None] = mapped_column(JSON)
     is_builtin: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class AuthSession(Base):
+    """A signed-in browser or API client. Only a hash of the token is stored."""
+    __tablename__ = "auth_sessions"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    # Must match config.json; changing it there signs everyone out
+    revoke_timestamp: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)

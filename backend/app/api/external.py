@@ -2,7 +2,7 @@
 External REST API (v1) for Listabob.
 
 Designed for programmatic access from Python tools and other HTTP clients.
-All endpoints require Bearer token authentication.
+All endpoints require authentication (Bearer token).
 Item values use human-readable column names instead of internal UUIDs.
 """
 
@@ -14,14 +14,10 @@ from datetime import datetime
 
 from app.database import get_db
 from app.models import List, Column, Item, ItemValue
-from app.api.dependencies import require_token
 from app.api.items import get_value_for_column, extract_value
 
-router = APIRouter(
-    prefix="/v1",
-    tags=["external-api"],
-    dependencies=[Depends(require_token)],
-)
+# Authentication is applied in main.py, like every other router.
+router = APIRouter(prefix="/v1", tags=["external-api"])
 
 
 # ---------------------------------------------------------------------------

@@ -1,43 +1,71 @@
-import sys
-from fastapi import APIRouter, HTTPException, status
+import ipaddress
+import secrets
+import threading
+import time
+from datetime import timedelta
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel
-import json
-import hashlib
-from pathlib import Path
+from sqlalchemy.orm import Session
+
+from app.api.dependencies import SESSION_COOKIE, find_session, get_request_token, hash_token, utcnow
+from app.config_store import load_config, verify_password
+from app.database import get_db
+from app.logger import get_logger
+from app.models import AuthSession
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+log = get_logger("listabob")
+
+SESSION_LIFETIME = timedelta(days=90)
 
 
-def get_base_dir() -> Path:
-    """Get the base directory for config file."""
-    if getattr(sys, 'frozen', False):
-        return Path(sys.executable).parent
-    return Path(__file__).parent.parent.parent.parent
+class LoginLimiter:
+    """
+    In-memory limit on failed logins. The per-client limit stops ordinary
+    guessing; the higher total limit bounds guessing spread over many addresses.
+    """
+
+    def __init__(self, per_client: int = 5, total: int = 100, window_seconds: int = 900):
+        self.per_client = per_client
+        self.total = total
+        self.window = window_seconds
+        self._attempts: list[tuple[float, str]] = []
+        self._lock = threading.Lock()
+
+    def reserve(self, client: str) -> bool:
+        """Count an attempt before checking it, so parallel guesses can't slip through."""
+        now = time.monotonic()
+        with self._lock:
+            self._attempts = [a for a in self._attempts if now - a[0] < self.window]
+            from_client = sum(1 for _, c in self._attempts if c == client)
+            if from_client >= self.per_client or len(self._attempts) >= self.total:
+                return False
+            self._attempts.append((now, client))
+            return True
+
+    def clear(self, client: str) -> None:
+        with self._lock:
+            self._attempts = [a for a in self._attempts if a[1] != client]
 
 
-CONFIG_PATH = get_base_dir() / "config.json"
+login_limiter = LoginLimiter()
 
 
-def get_config():
-    """Load config from file."""
-    if not CONFIG_PATH.exists():
-        # Create default config for standalone mode
-        default_config = {
-            "password": "listabob",
-            "revoke_timestamp": "2026-01-01T00:00:00Z",
-            "backup_path": ""
-        }
-        with open(CONFIG_PATH, 'w') as f:
-            json.dump(default_config, f, indent=2)
-        return default_config
-    with open(CONFIG_PATH) as f:
-        return json.load(f)
+def get_client_id(request: Request) -> str:
+    """Client address, trusting Cloudflare's header only from a local or private peer."""
+    peer = request.client.host if request.client else "unknown"
+    try:
+        address = ipaddress.ip_address(peer)
+    except ValueError:
+        return peer
+    if address.is_loopback or address.is_private:
+        return request.headers.get("cf-connecting-ip", peer)
+    return peer
 
 
-def generate_token(password: str, revoke_timestamp: str) -> str:
-    """Generate a token from password and timestamp."""
-    combined = f"{password}:{revoke_timestamp}"
-    return hashlib.sha256(combined.encode()).hexdigest()
+def is_https(request: Request) -> bool:
+    return request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
 
 
 class LoginRequest(BaseModel):
@@ -46,56 +74,65 @@ class LoginRequest(BaseModel):
 
 class LoginResponse(BaseModel):
     token: str
-    revoke_timestamp: str
 
 
-class VerifyRequest(BaseModel):
-    token: str
-    revoke_timestamp: str
-
-
-class VerifyResponse(BaseModel):
-    valid: bool
-    revoke_timestamp: str | None = None
+class SessionResponse(BaseModel):
+    authenticated: bool
 
 
 @router.post("/login", response_model=LoginResponse)
-def login(data: LoginRequest):
-    """Authenticate with password and get a token."""
-    config = get_config()
-    
-    if data.password != config["password"]:
+def login(data: LoginRequest, request: Request, response: Response, db: Session = Depends(get_db)):
+    """Sign in. Sets the web app's cookie and returns a bearer token for API clients."""
+    client = get_client_id(request)
+    if not login_limiter.reserve(client):
+        log.warning("Login blocked by rate limit for %s", client)
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid password"
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many failed logins. Try again in 15 minutes.",
+            headers={"Retry-After": str(login_limiter.window)},
         )
-    
-    token = generate_token(config["password"], config["revoke_timestamp"])
-    return LoginResponse(token=token, revoke_timestamp=config["revoke_timestamp"])
+
+    config = load_config()
+    if not verify_password(data.password, config["password_hash"]):
+        log.warning("Failed login from %s", client)
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid password")
+
+    login_limiter.clear(client)
+
+    now = utcnow()
+    db.query(AuthSession).filter(AuthSession.expires_at <= now).delete()
+    token = secrets.token_urlsafe(32)
+    db.add(AuthSession(
+        token_hash=hash_token(token),
+        revoke_timestamp=config["revoke_timestamp"],
+        created_at=now,
+        expires_at=now + SESSION_LIFETIME,
+    ))
+    db.commit()
+
+    response.set_cookie(
+        SESSION_COOKIE,
+        token,
+        max_age=int(SESSION_LIFETIME.total_seconds()),
+        httponly=True,
+        secure=is_https(request),
+        samesite="strict",
+        path="/",
+    )
+    return LoginResponse(token=token)
 
 
-@router.post("/verify", response_model=VerifyResponse)
-def verify(data: VerifyRequest):
-    """Verify if a token is still valid."""
-    config = get_config()
-    
-    # Check if revoke_timestamp has changed (all tokens revoked)
-    if data.revoke_timestamp != config["revoke_timestamp"]:
-        return VerifyResponse(valid=False, revoke_timestamp=config["revoke_timestamp"])
-    
-    # Verify the token
-    expected_token = generate_token(config["password"], config["revoke_timestamp"])
-    if data.token != expected_token:
-        return VerifyResponse(valid=False, revoke_timestamp=config["revoke_timestamp"])
-    
-    return VerifyResponse(valid=True)
+@router.get("/session", response_model=SessionResponse)
+def get_session(request: Request, db: Session = Depends(get_db)):
+    """Tell the web app whether its cookie is still valid."""
+    return SessionResponse(authenticated=find_session(get_request_token(request), db) is not None)
 
 
-@router.get("/status")
-def auth_status():
-    """Check if auth is configured and get current revoke timestamp."""
-    try:
-        config = get_config()
-        return {"configured": True, "revoke_timestamp": config["revoke_timestamp"]}
-    except:
-        return {"configured": False, "revoke_timestamp": None}
+@router.post("/logout", status_code=204)
+def logout(request: Request, response: Response, db: Session = Depends(get_db)):
+    """End the current session. Safe to call when already signed out."""
+    session = find_session(get_request_token(request), db)
+    if session:
+        db.delete(session)
+        db.commit()
+    response.delete_cookie(SESSION_COOKIE, path="/")

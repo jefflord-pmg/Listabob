@@ -12,10 +12,10 @@ export function LoginPage() {
     setError('');
     setIsLoading(true);
 
-    const success = await login(password);
+    const loginError = await login(password);
     
-    if (!success) {
-      setError('Invalid password');
+    if (loginError) {
+      setError(loginError);
       setPassword('');
     }
     

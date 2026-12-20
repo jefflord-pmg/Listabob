@@ -1,74 +1,55 @@
 import { createContext, useContext, useState, useEffect, type ReactNode } from 'react';
-import api from '../api/client';
+import axios from 'axios';
+import api, { UNAUTHORIZED_EVENT } from '../api/client';
 
 interface AuthContextType {
   isAuthenticated: boolean;
   isLoading: boolean;
-  login: (password: string) => Promise<boolean>;
-  logout: () => void;
+  /** Returns null on success, or a message to show. */
+  login: (password: string) => Promise<string | null>;
+  logout: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | null>(null);
 
-const AUTH_STORAGE_KEY = 'listabob_auth';
-
-interface StoredAuth {
-  token: string;
-  revoke_timestamp: string;
-}
-
+// The session lives in an HttpOnly cookie that scripts can't read.
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    checkAuth();
+    // Older versions kept a token here
+    localStorage.removeItem('listabob_auth');
+
+    api.get<{ authenticated: boolean }>('/auth/session')
+      .then(({ data }) => setIsAuthenticated(data.authenticated === true))
+      .catch(() => setIsAuthenticated(false))
+      .finally(() => setIsLoading(false));
+
+    const handleUnauthorized = () => setIsAuthenticated(false);
+    window.addEventListener(UNAUTHORIZED_EVENT, handleUnauthorized);
+    return () => window.removeEventListener(UNAUTHORIZED_EVENT, handleUnauthorized);
   }, []);
 
-  const checkAuth = async () => {
-    const stored = localStorage.getItem(AUTH_STORAGE_KEY);
-    if (!stored) {
-      setIsLoading(false);
-      return;
-    }
-
+  const login = async (password: string): Promise<string | null> => {
     try {
-      const auth: StoredAuth = JSON.parse(stored);
-      const response = await api.post('/auth/verify', {
-        token: auth.token,
-        revoke_timestamp: auth.revoke_timestamp,
-      });
-
-      if (response.data.valid) {
-        setIsAuthenticated(true);
-      } else {
-        // Token was revoked or invalid
-        localStorage.removeItem(AUTH_STORAGE_KEY);
-      }
-    } catch (error) {
-      // Auth check failed, clear stored auth
-      localStorage.removeItem(AUTH_STORAGE_KEY);
-    }
-
-    setIsLoading(false);
-  };
-
-  const login = async (password: string): Promise<boolean> => {
-    try {
-      const response = await api.post('/auth/login', { password });
-      const { token, revoke_timestamp } = response.data;
-
-      localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify({ token, revoke_timestamp }));
+      await api.post('/auth/login', { password });
       setIsAuthenticated(true);
-      return true;
+      return null;
     } catch (error) {
-      return false;
+      if (axios.isAxiosError(error) && error.response) {
+        return error.response.data?.detail || 'Sign in failed';
+      }
+      return 'Could not reach the server';
     }
   };
 
-  const logout = () => {
-    localStorage.removeItem(AUTH_STORAGE_KEY);
-    setIsAuthenticated(false);
+  const logout = async () => {
+    try {
+      await api.post('/auth/logout');
+    } finally {
+      setIsAuthenticated(false);
+    }
   };
 
   return (

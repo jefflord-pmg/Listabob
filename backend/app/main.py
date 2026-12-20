@@ -1,13 +1,12 @@
-import os
 import sys
 from pathlib import Path
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from app.config import settings
+from app.config_store import load_config
 from app.database import engine, Base
-from app.api import lists, items, views, templates, imports, exports, auth, system, chat, external
+from app.api import lists, items, views, templates, imports, exports, auth, system, external
+from app.api.dependencies import require_auth
 from app.migrations import run_migrations
 from app.logger import get_logger
 
@@ -15,37 +14,37 @@ log = get_logger("listabob")
 
 # Run lightweight migrations for existing databases (before create_all for new ones)
 run_migrations()
+# Create or upgrade config.json now rather than on the first request
+load_config()
 log.info("Listabob starting up")
 
 # Create database tables
 Base.metadata.create_all(bind=engine)
 
+# The interactive docs and schema are off because they would be public.
 app = FastAPI(
     title=settings.app_name,
     description="A smart information-tracking app for managing lists and structured data",
-    version="1.0.0"
+    version="1.0.0",
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
 )
 
-# Configure CORS for frontend (development mode)
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-# Include routers
+# Public: login, logout and session check
 app.include_router(auth.router, prefix="/api")
-app.include_router(lists.router, prefix="/api")
-app.include_router(items.router, prefix="/api")
-app.include_router(views.router, prefix="/api")
-app.include_router(templates.router, prefix="/api")
-app.include_router(imports.router, prefix="/api")
-app.include_router(exports.router, prefix="/api")
-app.include_router(external.router, prefix="/api")
-app.include_router(system.router)
-app.include_router(chat.router)
+
+# Everything else requires a valid session.
+# tests/test_security.py fails if a route is added without it.
+protected = [Depends(require_auth)]
+app.include_router(lists.router, prefix="/api", dependencies=protected)
+app.include_router(items.router, prefix="/api", dependencies=protected)
+app.include_router(views.router, prefix="/api", dependencies=protected)
+app.include_router(templates.router, prefix="/api", dependencies=protected)
+app.include_router(imports.router, prefix="/api", dependencies=protected)
+app.include_router(exports.router, prefix="/api", dependencies=protected)
+app.include_router(external.router, prefix="/api", dependencies=protected)
+app.include_router(system.router, dependencies=protected)
 
 
 @app.get("/api/health")
@@ -53,35 +52,48 @@ def health_check():
     return {"status": "healthy"}
 
 
-# Serve static frontend files in production/standalone mode
-# Check for static files directory
-if getattr(sys, 'frozen', False):
-    # Running as exe - PyInstaller puts data in _MEIPASS or _internal
-    if hasattr(sys, '_MEIPASS'):
-        static_dir = Path(sys._MEIPASS) / 'static'
-    else:
-        static_dir = Path(sys.executable).parent / '_internal' / 'static'
-else:
-    # Running as script - check for built frontend
-    static_dir = Path(__file__).parent.parent.parent / 'frontend' / 'dist'
+def get_static_dir() -> Path:
+    """Location of the built frontend."""
+    if getattr(sys, 'frozen', False):
+        # Running as exe - PyInstaller puts data in _MEIPASS or _internal
+        if hasattr(sys, '_MEIPASS'):
+            return Path(sys._MEIPASS) / 'static'
+        return Path(sys.executable).parent / '_internal' / 'static'
+    return Path(__file__).parent.parent.parent / 'frontend' / 'dist'
 
-print(f"Looking for static files at: {static_dir}")
-print(f"Static dir exists: {static_dir.exists()}")
 
-if static_dir.exists():
-    # Mount static assets
-    app.mount("/assets", StaticFiles(directory=str(static_dir / "assets")), name="assets")
-    
-    # Serve index.html for all non-API routes (SPA routing)
-    @app.get("/{full_path:path}")
-    async def serve_spa(full_path: str):
-        # Check if it's a static file
-        file_path = static_dir / full_path
-        if file_path.is_file():
-            return FileResponse(file_path)
-        # Otherwise serve index.html for SPA routing
-        return FileResponse(static_dir / "index.html")
-else:
-    @app.get("/")
-    def root():
-        return {"message": f"Welcome to {settings.app_name} API", "docs": "/docs"}
+def index_static_files(static_dir: Path) -> dict[str, Path]:
+    """
+    Map URL paths to the files that may be served. Requests are looked up here
+    and never joined into a filesystem path, so they can't escape the folder.
+    """
+    return {
+        path.relative_to(static_dir).as_posix(): path
+        for path in static_dir.rglob('*')
+        if path.is_file()
+    }
+
+
+static_dir = get_static_dir()
+static_files = index_static_files(static_dir) if static_dir.exists() else {}
+log.info("Serving %d static files from %s", len(static_files), static_dir)
+
+
+@app.get("/{full_path:path}", include_in_schema=False)
+def serve_spa(full_path: str):
+    if full_path == "api" or full_path.startswith("api/"):
+        raise HTTPException(status_code=404, detail="Not found")
+
+    file_path = static_files.get(full_path)
+    if file_path and full_path.startswith("assets/"):
+        # Vite puts a content hash in these names, so they never change
+        return FileResponse(file_path, headers={"Cache-Control": "public, max-age=31536000, immutable"})
+    if file_path:
+        return FileResponse(file_path, headers={"Cache-Control": "no-cache"})
+
+    # A missing asset is an error, not a page
+    if full_path.startswith("assets/") or "index.html" not in static_files:
+        raise HTTPException(status_code=404, detail="Not found")
+
+    # Otherwise serve index.html for SPA routing
+    return FileResponse(static_files["index.html"], headers={"Cache-Control": "no-cache"})
