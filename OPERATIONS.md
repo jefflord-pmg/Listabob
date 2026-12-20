@@ -70,7 +70,7 @@ To replace the token, put the new one in `.env` as `TUNNEL_TOKEN=...` and run `d
 
 ## Backups
 
-- **When:** daily at 3:00 AM Eastern. If the VM was off, the backup runs when it starts. Failures are retried hourly.
+- **When:** daily at 3:00 AM Eastern, or when you click **Create Backup** in System Settings. The button leaves a request file that the backup container picks up, so the app never has access to OneDrive. If the VM was off, the backup runs when it starts. Failures are retried hourly.
 - **What:** the database, `config.json` and uploads.
 - **Where:** `~/listabob/backups/auto`, and the `Listabob Backup (Linux)` folder in OneDrive.
 - **Kept:** 14 daily, 8 weekly and 12 monthly. Only the newest backup of each day is kept.

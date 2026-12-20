@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Modal } from './Modal';
 import { useSettings } from '../../contexts/SettingsContext';
-import { formatBackupTime, useBackupStatus } from '../../hooks/useBackupStatus';
+import { formatBackupTime, useBackupStatus, useRunBackup } from '../../hooks/useBackupStatus';
 
 interface SystemStats {
   total_lists: number;
@@ -23,6 +23,7 @@ type SettingsTab = 'overview' | 'preferences' | 'backup';
 export function SystemModal({ isOpen, onClose, onLogout }: SystemModalProps) {
   const { settings, updateSettings } = useSettings();
   const { data: backupStatus, refetch: refetchBackupStatus } = useBackupStatus();
+  const runBackup = useRunBackup();
   const [activeTab, setActiveTab] = useState<SettingsTab>('overview');
   const [stats, setStats] = useState<SystemStats | null>(null);
   const [version, setVersion] = useState<string>('');
@@ -37,13 +38,11 @@ export function SystemModal({ isOpen, onClose, onLogout }: SystemModalProps) {
   const [changingPassword, setChangingPassword] = useState(false);
   
   // Backup
-  const [backupPath, setBackupPath] = useState('');
   const [backingUp, setBackingUp] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
       fetchStats();
-      fetchConfig();
       fetchVersion();
       refetchBackupStatus();
     }
@@ -73,18 +72,6 @@ export function SystemModal({ isOpen, onClose, onLogout }: SystemModalProps) {
       }
     } catch (err) {
       console.error('Failed to fetch version:', err);
-    }
-  };
-
-  const fetchConfig = async () => {
-    try {
-      const response = await fetch('/api/system/config');
-      if (response.ok) {
-        const data = await response.json();
-        if (data.backup_path) setBackupPath(data.backup_path);
-      }
-    } catch (err) {
-      console.error('Failed to fetch config:', err);
     }
   };
 
@@ -141,21 +128,16 @@ export function SystemModal({ isOpen, onClose, onLogout }: SystemModalProps) {
   const handleBackup = async () => {
     setError(null);
     setSuccess(null);
-    
     setBackingUp(true);
     try {
-      const response = await fetch('/api/system/backup', {
-        method: 'POST',
-      });
-      
-      const data = await response.json();
-      if (response.ok) {
-        setSuccess(`Backup created: ${data.backup_file}`);
+      const status = await runBackup();
+      if (status.error) {
+        setError(`Backup failed: ${status.error}`);
       } else {
-        setError(data.detail || 'Backup failed');
+        setSuccess('Backed up and copied to OneDrive');
       }
     } catch (err) {
-      setError('Backup failed');
+      setError(err instanceof Error ? `Backup failed: ${err.message}` : 'Backup failed');
     } finally {
       setBackingUp(false);
     }
@@ -358,30 +340,26 @@ export function SystemModal({ isOpen, onClose, onLogout }: SystemModalProps) {
       {/* Backup & Security Tab */}
       {activeTab === 'backup' && (
         <div className="space-y-6">
-          {backupStatus?.enabled && (
-            <div>
-              <h3 className="font-semibold text-base text-base-content/70 mb-3">Automatic Backups</h3>
-              <p className="text-sm">Last backup: {formatBackupTime(backupStatus.last_backup)}</p>
-              <p className="text-sm">Last copied to OneDrive: {formatBackupTime(backupStatus.last_upload)}</p>
-              {backupStatus.error && (
-                <p className="text-sm text-error mt-1 break-words">Last attempt failed: {backupStatus.error}</p>
-              )}
-            </div>
-          )}
-
-          {/* Database Backup */}
           <div>
-            <h3 className="font-semibold text-base text-base-content/70 mb-3">Database Backup</h3>
-            <p className="text-sm">
-              Backups are saved on the server in <code className="break-all">{backupPath}</code>
-            </p>
-            <p className="text-xs text-base-content/60 mt-1">
-              The folder can only be changed in the server's configuration.
-            </p>
+            <h3 className="font-semibold text-base text-base-content/70 mb-3">Backups</h3>
+            {backupStatus?.enabled ? (
+              <>
+                <p className="text-sm">Last backup: {formatBackupTime(backupStatus.last_backup)}</p>
+                <p className="text-sm">Last copied to OneDrive: {formatBackupTime(backupStatus.last_upload)}</p>
+                {backupStatus.error && (
+                  <p className="text-sm text-error mt-1 break-words">Last attempt failed: {backupStatus.error}</p>
+                )}
+                <p className="text-xs text-base-content/60 mt-1">
+                  Runs every night. Only the newest backup of each day is kept.
+                </p>
+              </>
+            ) : (
+              <p className="text-sm">Backups only run on the hosted server.</p>
+            )}
             <button
               className="btn btn-primary mt-2"
               onClick={handleBackup}
-              disabled={backingUp}
+              disabled={backingUp || !backupStatus?.enabled}
             >
               {backingUp ? (
                 <>

@@ -26,6 +26,7 @@ DATA_DIR = Path(os.environ.get("LISTABOB_DATA_DIR", "/data"))
 BACKUP_DIR = Path(os.environ.get("LISTABOB_BACKUP_DIR", "/backups"))
 ARCHIVE_DIR = BACKUP_DIR / "auto"
 STATUS_PATH = BACKUP_DIR / "status.json"
+REQUEST_PATH = BACKUP_DIR / "request"
 REMOTE = os.environ.get("BACKUP_REMOTE", "listabob-backup:")
 HOUR = int(os.environ.get("BACKUP_HOUR", "3"))
 
@@ -33,6 +34,7 @@ KEEP_DAILY = 14
 KEEP_WEEKLY = 8
 KEEP_MONTHLY = 12
 RETRY_AFTER = timedelta(hours=1)
+POLL_SECONDS = 3
 
 PREFIX = "listabob-"
 SUFFIX = ".tar.gz"
@@ -214,18 +216,41 @@ def is_older(value: str | None, than: datetime) -> bool:
     return value is None or datetime.fromisoformat(value) < than
 
 
+def take_request() -> str | None:
+    """Pick up a request left by the app's Create Backup button."""
+    try:
+        request_id = REQUEST_PATH.read_text()
+        REQUEST_PATH.unlink()
+        return request_id
+    except FileNotFoundError:
+        return None
+
+
+def step(last_failure: datetime | None) -> datetime | None:
+    """Do one round of work. Returns when the last failure was, if it still matters."""
+    request_id = take_request()
+    if request_id:
+        log("Backup requested from the app")
+        succeeded = run()
+        write_status(last_request=request_id)
+        return None if succeeded else datetime.now()
+
+    status = read_status()
+    due = last_due(datetime.now().astimezone())
+    backup_due = is_older(status.get("last_backup"), due)
+    upload_due = is_older(status.get("last_upload"), due)
+    waiting = last_failure and datetime.now() - last_failure < RETRY_AFTER
+    if (backup_due or upload_due) and not waiting:
+        return None if run(backup_due, upload_due) else datetime.now()
+    return last_failure
+
+
 def loop() -> None:
     log(f"Backing up daily at {HOUR:02d}:00, off-machine copy to {REMOTE}")
     last_failure = None
     while True:
-        status = read_status()
-        due = last_due(datetime.now().astimezone())
-        backup_due = is_older(status.get("last_backup"), due)
-        upload_due = is_older(status.get("last_upload"), due)
-        waiting = last_failure and datetime.now() - last_failure < RETRY_AFTER
-        if (backup_due or upload_due) and not waiting:
-            last_failure = None if run(backup_due, upload_due) else datetime.now()
-        time.sleep(60)
+        last_failure = step(last_failure)
+        time.sleep(POLL_SECONDS)
 
 
 def list_backups() -> None:

@@ -76,7 +76,7 @@ No frontend test runner is configured.
 - **Models**: All SQLAlchemy models are in `backend/app/models/__init__.py`.
 - **Migrations**: Lightweight inline migrations in `backend/app/migrations.py` (ALTER TABLE statements), not Alembic migration files.
 - **Status codes**: 201 for creation, 204 for deletion, 404 for not found, 401 for auth failures.
-- **Config file**: `config.json` at project root (dev) or `/data/config.json` (Docker, set by `LISTABOB_CONFIG_PATH`). Fields: `password_hash`, `revoke_timestamp`, `backup_path`, `port`.
+- **Config file**: `config.json` at project root (dev) or `/data/config.json` (Docker, set by `LISTABOB_CONFIG_PATH`). Fields: `password_hash`, `revoke_timestamp`, `port`.
 
 ### Frontend
 

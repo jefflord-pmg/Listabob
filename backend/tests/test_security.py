@@ -26,7 +26,6 @@ def write_legacy_config():
     CONFIG_PATH.write_text(json.dumps({
         "password": PASSWORD,
         "revoke_timestamp": "2026-01-01T00:00:00Z",
-        "backup_path": str(TEMP_DIR / "backups"),
         "port": 8654,
         "gemini_api_key": "old-key",
     }))
@@ -216,15 +215,18 @@ class FileTests(SecurityTestCase):
             with self.subTest(path=path):
                 self.assertEqual(self.client.get(path).text, "INDEX")
 
-    def test_backup_only_goes_to_configured_folder(self):
+    def test_backup_button_leaves_a_request(self):
         self.login()
-        elsewhere = TEMP_DIR / "elsewhere"
-        self.client.put("/api/system/config", json={"backup_path": str(elsewhere)})
-        response = self.client.post("/api/system/backup", json={"backup_path": str(elsewhere)})
-        self.assertEqual(response.status_code, 200)
-        self.assertFalse(elsewhere.exists())
-        self.assertEqual(Path(response.json()["backup_file"]).parent, TEMP_DIR / "backups")
-        self.assertTrue(Path(response.json()["backup_file"]).exists())
+        self.assertEqual(self.client.post("/api/system/backup").status_code, 409)
+        folder = TEMP_DIR / "requests"
+        folder.mkdir(exist_ok=True)
+        with mock.patch.dict(os.environ, {"LISTABOB_BACKUP_DIR": str(folder)}):
+            first = self.client.post("/api/system/backup")
+            second = self.client.post("/api/system/backup")
+        self.assertEqual(first.status_code, 202)
+        self.assertEqual(first.json(), second.json())
+        self.assertEqual([p.name for p in folder.iterdir()], ["request"])
+        self.assertEqual((folder / "request").read_text(), first.json()["request_id"])
 
     def test_backup_status(self):
         self.login()
@@ -249,13 +251,6 @@ class FileTests(SecurityTestCase):
             stuck = status({"last_backup": ago(hours=1), "last_upload": ago(days=3), "error": "offline"})
             self.assertEqual((stuck["overdue"], stuck["error"]), (True, "offline"))
             self.assertTrue(status({"last_backup": ago(hours=1)})["overdue"], "never uploaded")
-
-    def test_backup_dir_environment_variable_wins(self):
-        self.login()
-        folder = TEMP_DIR / "env-backups"
-        with mock.patch.dict(os.environ, {"LISTABOB_BACKUP_DIR": str(folder)}):
-            response = self.client.post("/api/system/backup")
-        self.assertEqual(Path(response.json()["backup_file"]).parent, folder)
 
 
 if __name__ == "__main__":

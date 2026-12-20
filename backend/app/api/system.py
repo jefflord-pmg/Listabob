@@ -5,7 +5,7 @@ from fastapi import APIRouter, HTTPException, Depends
 from sqlalchemy.orm import Session
 from pydantic import BaseModel, Field
 from pathlib import Path
-import sqlite3
+import uuid
 from datetime import datetime, timedelta, timezone
 
 from app.database import SessionLocal, get_db
@@ -45,13 +45,10 @@ def get_version() -> str:
 DB_PATH = DATA_DIR / "listabob.db"
 
 
-def get_backup_dir() -> Path:
-    """
-    Set by LISTABOB_BACKUP_DIR, or `backup_path` in config.json. It can't be
-    changed over HTTP, so a stolen session can't write files elsewhere.
-    """
-    configured = os.environ.get("LISTABOB_BACKUP_DIR") or load_config().get("backup_path")
-    return Path(configured) if configured else DATA_DIR / "backups"
+def get_backup_dir() -> Path | None:
+    """Folder shared with the backup container. Not set in development."""
+    configured = os.environ.get("LISTABOB_BACKUP_DIR")
+    return Path(configured) if configured else None
 
 
 class StatsResponse(BaseModel):
@@ -64,7 +61,6 @@ class StatsResponse(BaseModel):
 
 
 class ConfigResponse(BaseModel):
-    backup_path: str | None = None
     use_tristate_sort: bool = True
     unknown_sort_position: str = "bottom"
     confirm_delete: bool = False
@@ -81,10 +77,8 @@ class ChangePasswordRequest(BaseModel):
     new_password: str = Field(min_length=12)
 
 
-class BackupResponse(BaseModel):
-    success: bool
-    message: str
-    backup_file: str | None = None
+class BackupRequestedResponse(BaseModel):
+    request_id: str
 
 
 @router.get("/config", response_model=ConfigResponse)
@@ -92,7 +86,6 @@ def get_system_config():
     """Get system configuration (non-sensitive fields only)."""
     config = load_config()
     return ConfigResponse(
-        backup_path=str(get_backup_dir()),
         use_tristate_sort=config.get("use_tristate_sort", True),
         unknown_sort_position=config.get("unknown_sort_position", "bottom"),
         confirm_delete=config.get("confirm_delete", False),
@@ -163,22 +156,25 @@ class BackupStatusResponse(BaseModel):
     last_backup: datetime | None = None
     last_upload: datetime | None = None
     error: str | None = None
+    last_request: str | None = None
 
 
 @router.get("/backup-status", response_model=BackupStatusResponse)
 def get_backup_status():
     """Report on the automatic backups, from the file the backup container writes."""
-    if not os.environ.get("LISTABOB_BACKUP_DIR"):
+    backup_dir = get_backup_dir()
+    if backup_dir is None:
         return BackupStatusResponse(enabled=False)
 
     # A missing or unreadable file counts as overdue, so a silent failure still shows
     try:
-        data = json.loads((get_backup_dir() / "status.json").read_text())
+        data = json.loads((backup_dir / "status.json").read_text())
         status = BackupStatusResponse(
             enabled=True,
             last_backup=data.get("last_backup"),
             last_upload=data.get("last_upload"),
             error=data.get("error"),
+            last_request=data.get("last_request"),
         )
     except (OSError, ValueError):
         return BackupStatusResponse(enabled=True, overdue=True, error="No backup status was found")
@@ -190,41 +186,30 @@ def get_backup_status():
     return status
 
 
-@router.post("/backup", response_model=BackupResponse)
-def backup_database():
-    """Back up the database to the folder configured on the server."""
-    backup_dir = get_backup_dir()
+@router.post("/backup", response_model=BackupRequestedResponse, status_code=202)
+def request_backup():
+    """
+    Ask the backup container for a full backup, including the off-machine copy.
 
-    # Validate backup path
-    if not backup_dir.exists():
-        try:
-            backup_dir.mkdir(parents=True, exist_ok=True)
-        except Exception as e:
-            raise HTTPException(status_code=400, detail=f"Cannot create backup directory: {str(e)}")
-    
-    if not backup_dir.is_dir():
-        raise HTTPException(status_code=400, detail="Backup path must be a directory")
-    
-    # Create backup filename with timestamp
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    backup_filename = f"listabob_backup_{timestamp}.db"
-    backup_file_path = backup_dir / backup_filename
-    
+    It picks up the request file within seconds, and reports the request id as
+    `last_request` in the backup status when done.
+    """
+    backup_dir = get_backup_dir()
+    if backup_dir is None:
+        raise HTTPException(status_code=409, detail="Backups only run on the hosted server")
+
+    request_path = backup_dir / "request"
     try:
-        # Use SQLite's safe backup API
-        source_conn = sqlite3.connect(str(DB_PATH))
-        dest_conn = sqlite3.connect(str(backup_file_path))
-        source_conn.backup(dest_conn)
-        dest_conn.close()
-        source_conn.close()
-        
-        return BackupResponse(
-            success=True,
-            message=f"Database backed up successfully",
-            backup_file=str(backup_file_path)
-        )
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Backup failed: {str(e)}")
+        # Join a request that is still waiting
+        return BackupRequestedResponse(request_id=request_path.read_text())
+    except FileNotFoundError:
+        pass
+
+    request_id = uuid.uuid4().hex
+    temp_path = request_path.with_suffix(".tmp")
+    temp_path.write_text(request_id)
+    os.replace(temp_path, request_path)
+    return BackupRequestedResponse(request_id=request_id)
 
 
 # --- Recycle Bin Endpoints ---

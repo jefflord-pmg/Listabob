@@ -90,14 +90,12 @@ cp config.example.json config.json
 ```json
 {
   "password": "your-own-password",
-  "backup_path": "",
   "port": 8000
 }
 ```
 
 - `password`: The password for signing in. On first start it is replaced by a hash (`password_hash`). To reset a forgotten password, add `password` back and restart. Defaults and placeholders are not accepted; if no real password is set, one is generated in `initial-password.txt` next to `config.json`.
 - `revoke_timestamp`: Added automatically. Change it to sign out every browser and API client.
-- `backup_path`: Folder for backups. It can only be set here, not in the app. Defaults to `backups` in the data folder.
 - `port`: Used by the packaged app.
 
 Set `LISTABOB_CONFIG_PATH` or `LISTABOB_DATA_DIR` to keep the config or data somewhere else.

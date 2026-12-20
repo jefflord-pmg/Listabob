@@ -38,6 +38,7 @@ class BackupTests(unittest.TestCase):
             BACKUP_DIR=self.backups,
             ARCHIVE_DIR=self.backups / "auto",
             STATUS_PATH=self.backups / "status.json",
+            REQUEST_PATH=self.backups / "request",
             log=lambda message: None,
         )
         patcher.start()
@@ -64,6 +65,25 @@ class BackupTests(unittest.TestCase):
         self.assertIn("last_backup", status)
         self.assertNotIn("last_upload", status)
         self.assertEqual(len(list((self.backups / "auto").iterdir())), 1)
+
+    def test_request_from_app_runs_even_when_nothing_is_due(self):
+        with mock.patch.object(backup, "upload") as upload:
+            backup.step(None)
+            backup.step(None)
+            self.assertEqual(upload.call_count, 1)
+            (self.backups / "request").write_text("abc")
+            backup.step(None)
+            self.assertEqual(upload.call_count, 2)
+        self.assertFalse((self.backups / "request").exists())
+        self.assertEqual(backup.read_status()["last_request"], "abc")
+        self.assertIsNone(backup.read_status()["error"])
+
+    def test_failed_request_is_reported(self):
+        (self.backups / "request").write_text("abc")
+        with mock.patch.object(backup, "upload", side_effect=RuntimeError("offline")):
+            self.assertIsNotNone(backup.step(None))
+        status = backup.read_status()
+        self.assertEqual((status["last_request"], status["error"]), ("abc", "offline"))
 
     def test_retention(self):
         newest = datetime(2026, 12, 20, 3)
