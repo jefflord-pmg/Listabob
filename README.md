@@ -151,6 +151,8 @@ python -m unittest discover -s tests
 
 ## Running in Docker (Linux)
 
+This is how Listabob is hosted. See [OPERATIONS.md](OPERATIONS.md) for the live setup: deploying, internet access, backups and recovery.
+
 The container serves the app and its frontend on one port. Data lives outside it:
 
 ```
@@ -194,7 +196,7 @@ docker compose run --rm backup now    # Back up now
 ./restore.sh NAME                     # Restore one; the current data is kept aside
 ```
 
-To open the backups on a new machine, connect OneDrive and recreate the `listabob-backup` section shown in `setup-encryption.sh` using the saved password and salt (`rclone obscure` converts them).
+To open the backups on a new machine, see [Recovering on a new machine](OPERATIONS.md#recovering-on-a-new-machine).
 
 ## Usage
 
@@ -288,7 +290,9 @@ Listabob/
 └── README.md
 ```
 
-## Building & Releases
+## Building & Releases (retired)
+
+> The Windows app is no longer used or released. Listabob now runs in Docker on Linux. These steps remain only until the Windows files are removed.
 
 ### Download Releases
 

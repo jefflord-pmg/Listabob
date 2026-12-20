@@ -2,13 +2,17 @@
 
 ## Architecture
 
-Listabob is a list management web app (think Airtable-lite) with a Python/FastAPI backend and React/TypeScript frontend, packaged as a standalone Windows executable via PyInstaller.
+Listabob is a list management web app (think Airtable-lite) with a Python/FastAPI backend and React/TypeScript frontend, hosted in Docker on a Linux VM. Development happens on Windows.
 
-**Backend** (`backend/app/`): FastAPI REST API with SQLAlchemy ORM over SQLite. All API routes are prefixed with `/api`. In production/standalone mode, the backend also serves the built frontend as static files with SPA fallback routing.
+**Backend** (`backend/app/`): FastAPI REST API with SQLAlchemy ORM over SQLite. All API routes are prefixed with `/api`. In production, the backend also serves the built frontend as static files with SPA fallback routing.
 
 **Frontend** (`frontend/src/`): React 19 SPA using Vite. In development, Vite proxies `/api` requests to `http://localhost:8000`. Uses TanStack Query for server state, React Context for auth/settings, and Tailwind CSS v4 + daisyUI 5 for styling.
 
-**Standalone packaging**: `build.bat` builds the frontend, then uses PyInstaller (`listabob.spec`) to bundle everything into a single distributable folder. Entry point is `backend/run_standalone.py` which detects frozen mode, sets up data directories, and runs Uvicorn.
+**Hosting**: `compose.yaml` runs three containers: `listabob` (backend plus built frontend, from `Dockerfile`), `backup` (`backup/backup.py`, nightly backups to disk and encrypted OneDrive) and `cloudflared` (public access). Data is mounted at `/data` and backups at `/backups`. See `OPERATIONS.md`.
+
+**Public exposure**: the app is on the internet with only its own login in front. Every data endpoint must require authentication, and this repository is public, so never commit secrets or private addresses.
+
+**Retired**: `build.bat`, `listabob.spec`, `backend/run_standalone.py` and the `sys.frozen` code paths belong to the old Windows app and will be removed.
 
 ### Data model
 
@@ -44,11 +48,12 @@ npm run build     # TypeScript check + Vite production build
 npm run lint      # ESLint (TypeScript + React Hooks rules)
 ```
 
-### Full build (standalone exe)
+### Deploy
+
+Push to GitHub, then on the Linux host:
 
 ```bash
-# From project root
-build.bat         # Builds frontend, runs PyInstaller, creates dist\Listabob\
+~/listabob/app/deploy.sh   # Pulls, rebuilds, restarts, waits until healthy
 ```
 
 ### Tests
@@ -71,7 +76,7 @@ No frontend test runner is configured.
 - **Models**: All SQLAlchemy models are in `backend/app/models/__init__.py`.
 - **Migrations**: Lightweight inline migrations in `backend/app/migrations.py` (ALTER TABLE statements), not Alembic migration files.
 - **Status codes**: 201 for creation, 204 for deletion, 404 for not found, 401 for auth failures.
-- **Config file**: `config.json` at project root (dev) or next to the executable (standalone). Fields: `password_hash`, `revoke_timestamp`, `backup_path`, `port`.
+- **Config file**: `config.json` at project root (dev) or `/data/config.json` (Docker, set by `LISTABOB_CONFIG_PATH`). Fields: `password_hash`, `revoke_timestamp`, `backup_path`, `port`.
 
 ### Frontend
 
