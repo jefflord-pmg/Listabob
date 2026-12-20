@@ -179,7 +179,7 @@ cd ~/listabob/app
 
 ### Backups
 
-The `backup` container saves the database, `config.json` and uploads every night at 3:00. It checks each backup, then uploads an encrypted copy to OneDrive. It keeps 14 daily, 8 weekly and 12 monthly backups. System Settings shows the last backup and warns when they fall behind.
+The `backup` container saves the database, `config.json` and uploads every night at 3:00. It checks each backup, then uploads an encrypted copy to OneDrive. It keeps 14 daily, 8 weekly and 12 monthly backups. System Settings shows the last backup, and every page shows a warning when they fall more than 2 days behind.
 
 First-time setup, from `~/listabob/app`:
 

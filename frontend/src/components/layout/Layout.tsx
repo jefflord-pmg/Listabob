@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { Sidebar } from './Sidebar';
+import { BackupWarning } from './BackupWarning';
 import { SystemModal } from '../ui';
 import { useAuth } from '../../contexts/AuthContext';
 
@@ -137,6 +138,8 @@ export function Layout({ children }: LayoutProps) {
           </svg>
         </button>
         
+        <BackupWarning />
+
         <div className="flex-1 overflow-auto">
           {children}
         </div>

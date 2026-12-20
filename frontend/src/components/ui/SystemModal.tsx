@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Modal } from './Modal';
 import { useSettings } from '../../contexts/SettingsContext';
+import { formatBackupTime, useBackupStatus } from '../../hooks/useBackupStatus';
 
 interface SystemStats {
   total_lists: number;
@@ -9,23 +10,6 @@ interface SystemStats {
   total_views: number;
   total_values: number;
   database_size_mb: number;
-}
-
-interface BackupStatus {
-  enabled: boolean;
-  last_backup: string | null;
-  last_upload: string | null;
-  error: string | null;
-}
-
-const BACKUP_WARNING_MS = 2 * 24 * 60 * 60 * 1000;
-
-function isOverdue(timestamp: string | null): boolean {
-  return !timestamp || Date.now() - new Date(timestamp).getTime() > BACKUP_WARNING_MS;
-}
-
-function formatTime(timestamp: string | null): string {
-  return timestamp ? new Date(timestamp).toLocaleString() : 'never';
 }
 
 interface SystemModalProps {
@@ -38,6 +22,7 @@ type SettingsTab = 'overview' | 'preferences' | 'backup';
 
 export function SystemModal({ isOpen, onClose, onLogout }: SystemModalProps) {
   const { settings, updateSettings } = useSettings();
+  const { data: backupStatus, refetch: refetchBackupStatus } = useBackupStatus();
   const [activeTab, setActiveTab] = useState<SettingsTab>('overview');
   const [stats, setStats] = useState<SystemStats | null>(null);
   const [version, setVersion] = useState<string>('');
@@ -54,17 +39,15 @@ export function SystemModal({ isOpen, onClose, onLogout }: SystemModalProps) {
   // Backup
   const [backupPath, setBackupPath] = useState('');
   const [backingUp, setBackingUp] = useState(false);
-  const [backupStatus, setBackupStatus] = useState<BackupStatus | null>(null);
-  const [backupOverdue, setBackupOverdue] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
       fetchStats();
       fetchConfig();
       fetchVersion();
-      fetchBackupStatus();
+      refetchBackupStatus();
     }
-  }, [isOpen]);
+  }, [isOpen, refetchBackupStatus]);
 
   const fetchStats = async () => {
     setLoading(true);
@@ -78,19 +61,6 @@ export function SystemModal({ isOpen, onClose, onLogout }: SystemModalProps) {
       console.error('Failed to fetch stats:', err);
     } finally {
       setLoading(false);
-    }
-  };
-
-  const fetchBackupStatus = async () => {
-    try {
-      const response = await fetch('/api/system/backup-status');
-      if (response.ok) {
-        const data: BackupStatus = await response.json();
-        setBackupStatus(data);
-        setBackupOverdue(data.enabled && (isOverdue(data.last_backup) || isOverdue(data.last_upload)));
-      }
-    } catch (err) {
-      console.error('Failed to fetch backup status:', err);
     }
   };
 
@@ -282,12 +252,6 @@ export function SystemModal({ isOpen, onClose, onLogout }: SystemModalProps) {
         </div>
       )}
 
-      {backupOverdue && (
-        <div className="alert alert-warning mb-4">
-          <span>Automatic backups are more than 2 days behind. See the Backup tab.</span>
-        </div>
-      )}
-
       {/* Overview Tab */}
       {activeTab === 'overview' && (
         <div className="space-y-4">
@@ -397,8 +361,8 @@ export function SystemModal({ isOpen, onClose, onLogout }: SystemModalProps) {
           {backupStatus?.enabled && (
             <div>
               <h3 className="font-semibold text-base text-base-content/70 mb-3">Automatic Backups</h3>
-              <p className="text-sm">Last backup: {formatTime(backupStatus.last_backup)}</p>
-              <p className="text-sm">Last copied to OneDrive: {formatTime(backupStatus.last_upload)}</p>
+              <p className="text-sm">Last backup: {formatBackupTime(backupStatus.last_backup)}</p>
+              <p className="text-sm">Last copied to OneDrive: {formatBackupTime(backupStatus.last_upload)}</p>
               {backupStatus.error && (
                 <p className="text-sm text-error mt-1 break-words">Last attempt failed: {backupStatus.error}</p>
               )}

@@ -76,7 +76,7 @@ To replace the token, put the new one in `.env` as `TUNNEL_TOKEN=...` and run `d
 - **Kept:** 14 daily, 8 weekly and 12 monthly. Only the newest backup of each day is kept.
 - **Checked:** each backup is unpacked and its database verified. Each upload is downloaded again and compared.
 
-System Settings shows the last backup and upload, and warns when either is more than 2 days old.
+Every page of the app shows a warning when the last backup or upload is more than 2 days old, or when the backup status is missing. System Settings shows the times. Nothing is emailed, so the warning is only seen when the app is open.
 
 If uploads fail because the OneDrive login expired, connect from another computer with `ssh -L 53682:localhost:53682 user@host` and run:
 

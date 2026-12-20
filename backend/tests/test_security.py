@@ -9,6 +9,7 @@ import json
 import os
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -229,15 +230,25 @@ class FileTests(SecurityTestCase):
         self.login()
         folder = TEMP_DIR / "status"
         folder.mkdir(exist_ok=True)
+
+        def ago(**kwargs):
+            return (datetime.now(timezone.utc) - timedelta(**kwargs)).isoformat()
+
+        def status(content=None):
+            if content is not None:
+                text = content if isinstance(content, str) else json.dumps(content)
+                (folder / "status.json").write_text(text)
+            return self.client.get("/api/system/backup-status").json()
+
+        self.assertEqual((status()["enabled"], status()["overdue"]), (False, False))
         with mock.patch.dict(os.environ, {"LISTABOB_BACKUP_DIR": str(folder)}):
-            self.assertFalse(self.client.get("/api/system/backup-status").json()["enabled"])
-            (folder / "status.json").write_text(json.dumps({
-                "last_backup": "2026-12-20T08:00:00+00:00", "error": "offline"
-            }))
-            status = self.client.get("/api/system/backup-status").json()
-        self.assertTrue(status["enabled"])
-        self.assertEqual(status["error"], "offline")
-        self.assertIsNone(status["last_upload"])
+            self.assertTrue(status()["overdue"], "missing file")
+            self.assertTrue(status("{broken")["overdue"], "unreadable file")
+            self.assertFalse(status({"last_backup": ago(hours=30), "last_upload": ago(hours=30)})["overdue"])
+            self.assertTrue(status({"last_backup": ago(days=3), "last_upload": ago(days=3)})["overdue"])
+            stuck = status({"last_backup": ago(hours=1), "last_upload": ago(days=3), "error": "offline"})
+            self.assertEqual((stuck["overdue"], stuck["error"]), (True, "offline"))
+            self.assertTrue(status({"last_backup": ago(hours=1)})["overdue"], "never uploaded")
 
     def test_backup_dir_environment_variable_wins(self):
         self.login()

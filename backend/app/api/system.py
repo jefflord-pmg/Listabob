@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from pydantic import BaseModel, Field
 from pathlib import Path
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 from app.database import SessionLocal, get_db
 from app.models import List, Column, Item, ItemValue, View
@@ -153,9 +153,13 @@ def change_password(request: ChangePasswordRequest):
     return {"success": True, "message": "Password changed successfully. Please log in again."}
 
 
+BACKUP_OVERDUE_AFTER = timedelta(days=2)
+
+
 class BackupStatusResponse(BaseModel):
-    """Written by the nightly backup container. `enabled` is false without it."""
+    """`enabled` is false where automatic backups aren't expected, as in development."""
     enabled: bool
+    overdue: bool = False
     last_backup: datetime | None = None
     last_upload: datetime | None = None
     error: str | None = None
@@ -163,17 +167,27 @@ class BackupStatusResponse(BaseModel):
 
 @router.get("/backup-status", response_model=BackupStatusResponse)
 def get_backup_status():
-    """Report on the automatic backups."""
+    """Report on the automatic backups, from the file the backup container writes."""
+    if not os.environ.get("LISTABOB_BACKUP_DIR"):
+        return BackupStatusResponse(enabled=False)
+
+    # A missing or unreadable file counts as overdue, so a silent failure still shows
     try:
         data = json.loads((get_backup_dir() / "status.json").read_text())
+        status = BackupStatusResponse(
+            enabled=True,
+            last_backup=data.get("last_backup"),
+            last_upload=data.get("last_upload"),
+            error=data.get("error"),
+        )
     except (OSError, ValueError):
-        return BackupStatusResponse(enabled=False)
-    return BackupStatusResponse(
-        enabled=True,
-        last_backup=data.get("last_backup"),
-        last_upload=data.get("last_upload"),
-        error=data.get("error"),
+        return BackupStatusResponse(enabled=True, overdue=True, error="No backup status was found")
+
+    oldest_allowed = datetime.now(timezone.utc) - BACKUP_OVERDUE_AFTER
+    status.overdue = any(
+        when is None or when < oldest_allowed for when in (status.last_backup, status.last_upload)
     )
+    return status
 
 
 @router.post("/backup", response_model=BackupResponse)
