@@ -157,11 +157,12 @@ The container serves the app and its frontend on one port. Data lives outside it
 ~/listabob/
 ├── app/        this repository
 ├── data/       listabob.db, config.json, uploads, logs
-└── backups/
+├── backups/    nightly backups
+└── rclone/     OneDrive login and backup encryption key
 ```
 
 ```bash
-mkdir -p ~/listabob/data ~/listabob/backups && chmod 700 ~/listabob/data ~/listabob/backups
+mkdir -p ~/listabob/{data,backups,rclone} && chmod 700 ~/listabob/{data,backups,rclone}
 git clone https://github.com/jefflord-pmg/Listabob.git ~/listabob/app
 cd ~/listabob/app
 ./deploy.sh
@@ -173,6 +174,27 @@ cd ~/listabob/app
 - The container runs as user 1000. If yours differs (`id -u`), set `LISTABOB_UID` and `LISTABOB_GID` in `.env`.
 - For public access through a Cloudflare Tunnel, put `TUNNEL_TOKEN=...` and `COMPOSE_PROFILES=tunnel` in `.env`, and point the tunnel's hostname at `http://listabob:8000`.
 - Keep `data/` on a local disk and never run two copies of the app against it.
+
+### Backups
+
+The `backup` container saves the database, `config.json` and uploads every night at 3:00. It checks each backup, then uploads an encrypted copy to OneDrive. It keeps 14 daily, 8 weekly and 12 monthly backups. System Settings shows the last backup and warns when they fall behind.
+
+First-time setup, from `~/listabob/app`:
+
+```bash
+# Connect OneDrive. From another computer, use: ssh -L 53682:localhost:53682 user@host
+docker run --rm -it --network host --user 1000:1000 -v ~/listabob/rclone:/config/rclone rclone/rclone:1 config
+# Name it "onedrive". Then create the encryption password and store it somewhere safe:
+./setup-encryption.sh
+```
+
+```bash
+docker compose run --rm backup now    # Back up now
+./restore.sh                          # List backups
+./restore.sh NAME                     # Restore one; the current data is kept aside
+```
+
+To open the backups on a new machine, connect OneDrive and recreate the `listabob-backup` section shown in `setup-encryption.sh` using the saved password and salt (`rclone obscure` converts them).
 
 ## Usage
 

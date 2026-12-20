@@ -1,3 +1,4 @@
+import json
 import os
 import sys
 from fastapi import APIRouter, HTTPException, Depends
@@ -150,6 +151,29 @@ def change_password(request: ChangePasswordRequest):
 
     set_password(request.new_password)
     return {"success": True, "message": "Password changed successfully. Please log in again."}
+
+
+class BackupStatusResponse(BaseModel):
+    """Written by the nightly backup container. `enabled` is false without it."""
+    enabled: bool
+    last_backup: datetime | None = None
+    last_upload: datetime | None = None
+    error: str | None = None
+
+
+@router.get("/backup-status", response_model=BackupStatusResponse)
+def get_backup_status():
+    """Report on the automatic backups."""
+    try:
+        data = json.loads((get_backup_dir() / "status.json").read_text())
+    except (OSError, ValueError):
+        return BackupStatusResponse(enabled=False)
+    return BackupStatusResponse(
+        enabled=True,
+        last_backup=data.get("last_backup"),
+        last_upload=data.get("last_upload"),
+        error=data.get("error"),
+    )
 
 
 @router.post("/backup", response_model=BackupResponse)

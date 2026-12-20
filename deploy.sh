@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 # Docker would create missing folders as root, which the app couldn't write to
-for dir in ../data ../backups; do
+for dir in ../data ../backups ../rclone; do
     if [ ! -d "$dir" ]; then
         echo "ERROR: $(realpath -m "$dir") doesn't exist. See 'Running in Docker' in README.md." >&2
         exit 1

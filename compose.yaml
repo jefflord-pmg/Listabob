@@ -28,6 +28,28 @@ services:
         max-size: 10m
         max-file: "3"
 
+  # Nightly backups. See "Backups" in README.md.
+  backup:
+    build: ./backup
+    image: listabob-backup:latest
+    restart: unless-stopped
+    init: true
+    user: "${LISTABOB_UID:-1000}:${LISTABOB_GID:-1000}"
+    environment:
+      TZ: ${TZ:-America/New_York}
+      BACKUP_HOUR: ${BACKUP_HOUR:-3}
+    volumes:
+      - ../data:/data:ro
+      - ../backups:/backups
+      # Writable because rclone saves refreshed logins
+      - ../rclone:/config/rclone
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    logging: *logging
+
   # Started only when COMPOSE_PROFILES=tunnel is set in .env
   cloudflared:
     image: cloudflare/cloudflared:latest

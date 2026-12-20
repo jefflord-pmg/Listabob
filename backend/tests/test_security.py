@@ -225,6 +225,20 @@ class FileTests(SecurityTestCase):
         self.assertEqual(Path(response.json()["backup_file"]).parent, TEMP_DIR / "backups")
         self.assertTrue(Path(response.json()["backup_file"]).exists())
 
+    def test_backup_status(self):
+        self.login()
+        folder = TEMP_DIR / "status"
+        folder.mkdir(exist_ok=True)
+        with mock.patch.dict(os.environ, {"LISTABOB_BACKUP_DIR": str(folder)}):
+            self.assertFalse(self.client.get("/api/system/backup-status").json()["enabled"])
+            (folder / "status.json").write_text(json.dumps({
+                "last_backup": "2026-12-20T08:00:00+00:00", "error": "offline"
+            }))
+            status = self.client.get("/api/system/backup-status").json()
+        self.assertTrue(status["enabled"])
+        self.assertEqual(status["error"], "offline")
+        self.assertIsNone(status["last_upload"])
+
     def test_backup_dir_environment_variable_wins(self):
         self.login()
         folder = TEMP_DIR / "env-backups"
